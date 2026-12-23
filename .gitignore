@@ -1,0 +1,4 @@
+edgewise
+.env*
+__pycache__/
+*.pyc
