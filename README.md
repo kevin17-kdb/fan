@@ -66,3 +66,16 @@ python tests/peers.py
 The browser suite compares a recovered PNG against an uninterrupted render, checks the worker that delivered the revoked tile, tests the editor, and exercises four mobile layouts. The peer test uses two isolated browser contexts on the same machine. These checks do not establish speedups on a physical LAN. Run history, timings and splits vary by machine.
 
 The earlier [Branchroom project](https://github.com/kevin17-kdb/fan/tree/branchroom) remains on its own branch.
+
+## Career studio
+
+Open [Careers](http://127.0.0.1:8080/interview) after starting the server. Opening this URL directly does not start any render workers. The Careers tab also works during a render.
+
+- **Job radar** uses the [Greenhouse public job board API](https://docs.greenhouse.io/job-board.html) for IMC, Jane Street, DRW, Jump Trading, Tower Research, Stripe, GitLab, Cloudflare, MongoDB, Databricks, Rubrik and Discord. It covers these boards only. It displays failed sources and caches successful checks for up to ten minutes. The server requires internet access.
+- **Search** accepts comma-separated alternatives in the title and location fields. Clear the India filter for worldwide results. Interns & graduates checks title keywords only. Eligibility and availability should be confirmed on the employer's site. Related openings use title overlap and location. Opening an application link does not submit anything.
+- **Alerts** records existing matches as the baseline for each available board. Save up to ten searches. New postings enter a 100-item inbox. Select Enable desktop alerts under Alerts to request browser permission. Checks run roughly every ten minutes while a Nexus tab is open. Sleeping devices, closed tabs and browser throttling can delay or prevent notifications. Desktop notifications require a supported browser and secure context such as localhost. No email, scheduled server checks or closed-browser push service.
+- **AI fit analysis** compares the profile you enter with the selected job. It suggests missing evidence, an interview question, a practice exercise and a resume bullet. Check all suggestions before using them. The explicit analysis button sends your profile and an excerpt of the posting to OpenAI through the host.
+- **Interview Studio** supports HFT, backend and software engineering tracks. Practice this job copies the role into an editable brief. Choose three or five rounds. AI mode sends the brief and conversation to OpenAI on each turn. The local alternative uses fixed questions and self-review prompts without a provider. Download the report before closing the tab.
+- Saved searches, inbox items and bookmarks use local browser storage. The application keeps the profile and transcript in tab memory. Avoid sensitive data, especially on shared hosts. AI features require the server environment variable OPENAI_API_KEY, use the same model setting as the performance assistant and may incur fees.
+
+Run `python tests/careers_browser.py` with the local server running and Playwright installed. This test uses simulated listings, provider responses and desktop notifications. The standard unittest suite also covers employer source validation and the interview response parser.

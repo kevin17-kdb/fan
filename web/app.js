@@ -1,3 +1,4 @@
+import {initInterview} from './interview.js'
 import {defaults,render as previewTile} from './render.js'
 import {floor} from './floor.js'
 import {pool} from './compute.js'
@@ -12,7 +13,7 @@ const histories=new Map(),setSlots=pool(api,prefix),map=floor($('floor'),selectN
 const pages={orbit:['Orbit','Compute floor','M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5'],
  nexus:['Nexus','Render jobs','M3 4h18v16H3zM3 10h18M8 4v16'],
  chronos:['Chronos','Run replay','M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v6l4 2'],
- synapse:['Synapse','Performance','M3 20V9M9 20V4M15 20V13M21 20V7']}
+ synapse:['Synapse','Performance','M3 20V9M9 20V4M15 20V13M21 20V7'],interview:['Careers','Career studio','M3 3h18v14H9l-6 4zM7 8h10M7 12h6']}
 const icon=path=>'<svg width="16" height="16" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" viewBox="0 0 24 24"><path d="'+path+'"/></svg>'
 const stat=(label,value,unit='')=>`<div class="stat"><small>${label}</small><strong>${value} <span>${unit}</span></strong></div>`
 const btn=(act,text,cls='')=>`<button data-act="${act}" class="${cls}">${text}</button>`
@@ -26,7 +27,7 @@ function modal(name,html){
  if(!$('modal').open)$('modal').showModal()
 }
 async function api(path,data={}){
- const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Studio':token},body:JSON.stringify(data),signal:AbortSignal.timeout(path==='ask'?30000:5500)})
+ const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Studio':token},body:JSON.stringify(data),signal:AbortSignal.timeout(['ask','interview','jobs','job','fit'].includes(path)?30000:5500)})
  const body=await res.json()
  if(!res.ok)throw Error(body.error)
  return body
@@ -129,16 +130,30 @@ function advice(ev){
  if(!a.done.length)return 'Start a render to collect tile timings. For a useful comparison, run the same scene with one and then four workers.'
  return a.retries+(a.retries===1?' tile':' tiles')+' requeued. Median delivery took '+a.median+' ms and p95 took '+a.p95+' ms. '+(a.p95>2*a.median?'Tail latency is more than twice the median. Check slower workers and repeat with fewer concurrent tabs.':'Compare the same scene and quality with another worker count to measure scaling.')
 }
+let computeStarted=false,interviewStarted=false
 function navigate(name){
+ const practice=name==='interview'
+ $('interview').hidden=!practice
+ for(const id of ['invite','help','ai','online','new'])$(id).hidden=practice
+ if(practice&&!interviewStarted){
+  initInterview($('interview'),api,state.ai)
+  interviewStarted=true
+ }
+ if(!practice&&!computeStarted){
+  computeStarted=true;setSlots(slots);poll()
+ }
+ if(location.pathname!==(practice?'/interview':'/'))history.replaceState(null,'',practice?'/interview':'/')
+
  page=name;playing=false;archive='';cursor=0;selected=''
  show('nav',Object.entries(pages).map(([id,[title,,path]])=>`<button data-page="${id}" class="${page===id?'on':''}">${icon(path)}${title}</button>`).join(''))
  $('title').textContent=pages[page][1]
  $('over').textContent='STUDIO 01   /   '+pages[page][0].toUpperCase()
- $('orbit').hidden=$('feed').hidden=name!=='orbit';$('other').hidden=name==='orbit'
+ $('orbit').hidden=$('feed').hidden=name!=='orbit';$('other').hidden=name==='orbit'||practice
  $('other').innerHTML=''
  paint()
 }
 function paint(){
+ if(page==='interview')return
  $('new').disabled=current?.status==='running'||!online
  if(page==='orbit')return orbit()
  const j=state.runs.find(v=>v.id===archive)||current
@@ -227,6 +242,7 @@ $('history').onclick=()=>navigate('chronos')
 $('configure').onclick=()=>modal('Local workers',`<form class="stack" id="slots"><label>CPU workers in this tab<select name="n">${[0,1,2,3,4,5,6,7,8].map(i=>'<option '+(i===slots?'selected':'')+'>'+i+'</option>').join('')}</select></label><p>Zero switches to monitoring only. Removed workers expire after seven seconds. Maximum 16 workers across the studio.</p><button class="primary">Save</button></form>`)
 $('invite').onclick=()=>modal('Connect a trusted device',`<p>For another computer on private Wi-Fi, start the server with HOST=0.0.0.0 before rendering. Replace HOST-IP below with its LAN address. On this computer, use another browser tab.</p><input readonly value="${esc(local?'http://HOST-IP:'+location.port:location.origin)}/#join=${esc(token)}"><small>Anyone with this link has full studio control, including configured AI usage. HTTP traffic is unencrypted. Use a trusted network only.</small>`)
 document.addEventListener('submit',async e=>{
+ if(e.target.closest('#interview'))return
  e.preventDefault()
  const form=e.target,d=Object.fromEntries(new FormData(form)),button=form.querySelector('button')
  button.disabled=true
@@ -264,8 +280,9 @@ async function poll(){
 async function start(){
  if(local)token=(await (await fetch('/session')).json()).token
  if(!token)throw Error('Use the complete invite link from the host.')
- sessionStorage.studio=token;history.replaceState(null,'','/')
- await api('state')
- navigate('orbit');setSlots(slots);poll()
+ sessionStorage.studio=token;history.replaceState(null,'',location.pathname)
+ state.ai=(await api('capabilities')).ai
+ if(localStorage.nexusAlerts&&location.pathname!=='/interview'){initInterview($('interview'),api,state.ai);interviewStarted=true}
+ navigate(location.pathname==='/interview'?'interview':'orbit')
 }
 start().catch(e=>modal('Connection required','<p>'+esc(e.message)+'</p>'))
