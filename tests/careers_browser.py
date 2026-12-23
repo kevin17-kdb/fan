@@ -17,6 +17,11 @@ with sync_playwright() as p:
     def feed(route):
         route.fulfill(json=dict(jobs=items,sources=['IMC'],failed=[],checked=1700000000))
     t.route('**/api/jobs',feed)
+    excerpt='Build latency-sensitive systems in C++.'
+    t.route('**/api/job-search',lambda r:r.fulfill(json=dict(
+        jobs=[dict(items[0],excerpt=excerpt)],notice='',
+        insights=[dict(key='imc:1',quote=excerpt,reason='C++ role')])))
+    t.context.route('https://example.org/**',lambda r:r.fulfill(content_type='text/html',body='<title>Employer</title>'))
     t.route('**/api/job',lambda r:r.fulfill(json=dict(description='C++ and data structures')))
     t.route('**/api/capabilities',lambda r:r.fulfill(json={'ai':True}))
     t.route('**/api/fit',lambda r:r.fulfill(json={'text':'Skill evidence'}))
@@ -25,6 +30,19 @@ with sync_playwright() as p:
     def click(name):
         t.locator('[data-career="'+name+'"]').first.click()
     t.wait_for_selector('.listing')
+    t.fill('#askJobs','C++')
+    t.check('#useModel')
+    click('findJobs')
+    t.wait_for_selector('.citation')
+    for selector in ('.citation','.jobLink','.applyJob'):
+        link=t.locator(selector).first
+        assert link.get_attribute('href')==items[0]['url']
+        with t.expect_popup() as result:
+            link.click()
+        result.value.wait_for_load_state('domcontentloaded')
+        assert result.value.title()=='Employer'
+        result.value.close()
+    click('resetSearch')
     click('save-imc:1')
     click('watch')
     click('notify')

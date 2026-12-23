@@ -30,3 +30,29 @@ class Careers(unittest.TestCase):
             req['history'].append({})
             with self.assertRaises(ValueError):
                 server.interview(req)
+
+    def test_retrieval_and_grounded_ai(self):
+        docs={'imc:12':'Design a C++ low latency engine for financial markets.',
+              'gitlab:22':'Low latency Python systems for developers.'}
+        jobs=[dict(key=k,company='IMC' if k.startswith('imc') else 'GitLab',
+                   location='Mumbai, India',title='Software Engineer',url='https://example.org/'+k)
+              for k in docs]
+        index=careers.build_index(jobs,docs)
+        if index:
+            self.addCleanup(index.close)
+        with patch.multiple(careers,index=index,descriptions=docs,cached={'jobs':jobs},until=float('inf')):
+            q=dict(query='C++ low latency',where='India',generate=True)
+            self.assertEqual([j['key'] for j in careers.retrieve(q)],['imc:12'])
+            self.assertFalse(careers.retrieve(dict(q,junior=True)))
+            self.assertFalse(careers.retrieve(dict(q,where='London')))
+            with patch.dict('os.environ',OPENAI_API_KEY='placeholder'),patch('server.provider') as gen:
+                gen.return_value={'text':json.dumps(dict(matches=[
+                    dict(key='wrong:1',quote=docs['imc:12'],reason='unsupported'),
+                    dict(key='imc:12',quote=docs['imc:12'],reason='grounded')]))}
+                output=server.job_search(q)
+                self.assertEqual(output['insights'][0]['reason'],'grounded')
+                self.assertEqual(len(output['insights']),1)
+                self.assertIn(docs['imc:12'],gen.call_args.args[0]['input'])
+                gen.return_value={'text':json.dumps(dict(matches=[
+                    dict(key='imc:12',quote='This invented quote is not in the document.',reason='wrong')]))}
+                self.assertEqual(server.job_search(q)['insights'],[])

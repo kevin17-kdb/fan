@@ -44,10 +44,17 @@ export function initInterview(root,api,ai){
  const $=id=>root.querySelector('#'+id)
  let feed=null,loading=false,view='search',limit=12,job=null,description='',request=0
  let alerts=getStore('nexusAlerts',[]),saved=getStore('nexusSaved',[]),inbox=getStore('nexusInbox',[])
+ let ranked=null,searchId=0
  let session=null,timer,busy=false,profile=''
  const banner=(head,text)=>`<div class="careerHero"><div><span class="label">NEXUS &nbsp; / &nbsp; CAREERS</span><h2>${head}</h2><p>${text}</p></div><svg viewBox="0 0 320 130" aria-hidden="true">${Array.from({length:25},(_,i)=>`<ellipse cx="160" cy="65" rx="125" ry="${15+i*.92}" fill="none" transform="rotate(${i*3-35} 160 65)" stroke="hsl(${168+i*4} 84% 76%)" opacity=".55"/>`).join('')}<circle cx="160" cy="65" r="10" fill="#c0f897"/></svg></div>`
  root.innerHTML=`<div class="careerNav"><div class="actions">${button('search','Job radar')}${button('saved','Saved')}${button('alerts','Alerts')}${button('practice','Interview Studio')}</div><span class="badge">${ai?'OpenAI · key configured':'Local practice · AI setup needed'}</span></div>
- <div id="radar">${banner('Find your next engineering role.','Search employer postings, save the ones that matter and practice for a specific role.')}
+ <div id="radar">${banner('Find your next engineering role.','Open a job title to visit the employer, or choose Prepare to practice for the role.')}
+ <div class="ragPanel">
+ <div class="ragRow"><input id="askJobs" type="search" maxlength="500" placeholder="Search descriptions, e.g. C++ low latency trading" aria-label="Search job descriptions">
+ ${button('findJobs','Search postings','accent')}</div>
+ <div class="ragRow"><label class="check"><input type="checkbox" id="useModel" ${ai?'':'disabled'}> Compare with OpenAI</label>
+ <small>${ai?'Sends your question and up to five excerpts to OpenAI.':'Configure OPENAI_API_KEY for AI comparisons.'} Uses location, employer and career stage below. Title keywords apply only to browsing and alerts.</small></div>
+ <span id="findStatus" role="status"></span></div>
  <div class="searchbar">
  <label>Title keywords · comma means OR<input id="kw" value="software, backend, C++, quant" placeholder="Engineer, developer"></label>
  <label>Location<input id="where" value="India" placeholder="India, London, Remote"></label>
@@ -89,15 +96,49 @@ export function initInterview(root,api,ai){
   localStorage.nexusSaved=JSON.stringify(saved)
   tabs()
  }
+ function posting(j,text,cls=''){
+  let url
+  try{url=new URL(j.url)}catch{return esc(text)}
+  if(url.protocol!=='https:')return esc(text)
+  return `<a class="${cls}" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`
+ }
+ function card(j){
+  return `<section class="listing"><div class="jobMeta"><b>${esc(j.company)}</b><small>${esc(j.posted)}</small></div>
+  <h2>${posting(j,j.title,'jobLink')}</h2><p>${esc(j.location)||'Location unspecified'}</p>
+  ${j.excerpt?`<details><summary>From the job description</summary><p>${esc(j.excerpt)}</p></details>`:''}
+  <div class="actions">${posting(j,'Apply ↗','applyJob')}${button('open-'+esc(j.key),'Prepare')}${button('save-'+esc(j.key),saved.some(s=>s.key===j.key)?'★ Saved':'☆ Save')}</div></section>`
+ }
+ function sources(){
+  if(!ranked)return ''
+  return `<section class="answers"><div class="jobMeta"><h2>${ranked.insights.length?'AI comparison':'Description search'}</h2>${button('resetSearch','Clear results ×')}</div>
+   <p>${esc(ranked.notice||'Ranked by relevance. Check eligibility on the employer site.')}</p>
+   ${ranked.insights.map(m=>{
+     const i=ranked.jobs.findIndex(j=>j.key===m.key),j=ranked.jobs[i]
+     return j?`<article>${posting(j,'['+(i+1)+'] '+j.company+' · '+j.title+' ↗','citation')}<p>${esc(m.reason)}</p><blockquote>“${esc(m.quote)}”</blockquote></article>`:''
+   }).join('')}</section>`
+ }
+ async function findJobs(){
+  const query=$('askJobs').value.trim()
+  if(!query)return note('Enter a job title or skills to search for.')
+  const id=++searchId
+  const {company,where,junior}=filter()
+  const generate=$('useModel').checked
+  $('findStatus').textContent=generate?'Retrieving listings and checking evidence…':'Searching job descriptions…'
+  try{
+   const result=await api('job-search',{query,company,where,junior,generate})
+   if(searchId!==id)return
+   ranked=result;limit=12;list()
+   $('results').scrollIntoView({block:'start'})
+  }finally{if(searchId===id)$('findStatus').textContent=''}
+ }
  function list(){
   if(!$('detail').hidden||view==='practice')return
-  const items=view==='search'?(feed?.jobs||[]).filter(j=>matches(j,filter())):view==='saved'?saved:inbox
+  const items=view==='search'?(ranked?.jobs??(feed?.jobs||[]).filter(j=>matches(j,filter()))):view==='saved'?saved:inbox
   const top=view==='alerts'?`<section class="pad stack"><h2>Saved searches</h2><p>Checks about every 10 minutes while Nexus is open. Background tabs may be delayed. On return, the next check catches still-listed matches. New results stay here until cleared.</p>
   ${alerts.map((a,i)=>`<div class="line"><span>${esc([a.filter.keyword||'All roles',a.filter.where||'Anywhere',a.filter.company,a.filter.junior?'Early career':''].filter(Boolean).join(' · '))}</span>${button('remove-'+i,'Remove')}</div>`).join('')||'<small>Use Save alert on Job radar to add a search.</small>'}
   <div class="actions">${button('notify',localStorage.nexusNotify==='yes'?'Disable desktop alerts':'Enable desktop alerts','accent')}${button('clear','Clear inbox')}</div></section>`:''
-  $('results').innerHTML=top+`<div class="line"><h2>${items.length} ${view==='search'?'matching roles':view==='saved'?'bookmarks':'new matches'}</h2><small>${view==='search'?'First published · newest first':'Confirm availability on the employer site'}</small></div>
-   <div class="jobsGrid">${items.slice(0,limit).map(j=>`<section class="listing"><div class="jobMeta"><b>${esc(j.company)}</b><small>${esc(j.posted)}</small></div>
-   <h2>${esc(j.title)}</h2><p>${esc(j.location)||'Location unspecified'}</p><div class="actions">${button('open-'+esc(j.key),'View & prepare →','primary')}${button('save-'+esc(j.key),saved.some(s=>s.key===j.key)?'★ Saved':'☆ Save')}</div></section>`).join('')}</div>
+  $('results').innerHTML=top+(view==='search'?sources():'')+`<div class="line"><h2>${items.length} ${view==='search'?'matching roles':view==='saved'?'bookmarks':'new matches'}</h2><small>${view==='search'?(ranked?'Up to 12 closest matches':'First published · newest first'):'Confirm availability on the employer site'}</small></div>
+   <div class="jobsGrid">${items.slice(0,limit).map(card).join('')}</div>
    ${items.length>limit?button('more','Show more'):''}${!items.length&&view==='search'?'<p>'+(loading?'Checking public employer feeds…':'Try clearing the location or using fewer filters.')+'</p>':''}`
  }
  async function refresh(){
@@ -123,13 +164,13 @@ export function initInterview(root,api,ai){
   }catch{$('source').textContent='Refresh failed. Check the server and network. Any results shown are from the previous check.'}
   finally{loading=false;root.querySelector('[data-career=watch]').disabled=!feed?.jobs.length;list()}
  }
- function lookup(id){return [...(feed?.jobs||[]),...saved,...inbox].find(j=>j.key===id)}
+ function lookup(id){return [...(feed?.jobs||[]),...(ranked?.jobs||[]),...saved,...inbox].find(j=>j.key===id)}
  async function openJob(j){
   const stamp=++request
   note('')
   job=j;description=''
   $('results').hidden=$('radar').hidden=true;$('detail').hidden=false
-  $('detail').innerHTML=`<div class="actions">${button('back','← Back')}<a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">Employer posting ↗</a></div>
+  $('detail').innerHTML=`<div class="actions">${button('back','← Back')}${posting(j,'Apply on employer site ↗','applyJob')}</div>
   <h2>${esc(j.title)}</h2><p>${esc(j.company+' · '+j.location)}</p><div class="practiceGrid"><div id="posting">Loading description…</div>
   <div class="stack"><label>Your skills and projects<textarea id="profile" rows="6" maxlength="3000" placeholder="Paste relevant experience without personal contact details.">${esc(profile)}</textarea></label>
   ${button('mock','Practice this job →','primary')}${button('fit','✧ Analyze fit with OpenAI','accent')}
@@ -186,7 +227,9 @@ export function initInterview(root,api,ai){
  async function action(a){
   if(['search','saved','alerts','practice'].includes(a))return switchView(a)
   if(a==='back')return switchView(view)
-  if(a==='refresh')return refresh()
+  if(a==='findJobs')return findJobs()
+  if(a==='resetSearch'){ranked=null;$('askJobs').value='';list()}
+  if(a==='refresh'){ranked=null;return refresh()}
   if(a==='more'){limit+=12;list()}
   if(a.startsWith('open-'))return openJob(lookup(a.slice(5)))
   if(a.startsWith('save-')){
@@ -242,7 +285,8 @@ export function initInterview(root,api,ai){
   try{await action(b.dataset.career)}catch(err){note(err.message)}
   finally{busy=false;b.disabled=false;if(b.textContent==='Preparing…')b.textContent=old}
  })
- for(const id of ['kw','where','company','junior'])$(id).oninput=()=>{limit=12;list()}
+ for(const id of ['kw','where','company','junior'])$(id).oninput=()=>{ranked=null;searchId++;$('findStatus').textContent='';limit=12;list()}
+ $('askJobs').onkeydown=e=>{if(e.key==='Enter')root.querySelector('[data-career=findJobs]').click()}
  $('mode').onchange=privacy
  window.addEventListener('storage',e=>{
   if(['nexusSaved','nexusAlerts','nexusInbox'].includes(e.key)){

@@ -3,3 +3,11 @@
 @media(max-width:950px){header{height:auto;padding-top:10px;flex-wrap:wrap}nav{order:5;width:100%;height:44px;justify-content:space-between;gap:3px}nav button{padding:0 2px;font-size:12px}.careerHero svg{opacity:.24;right:-5%;width:50%}.practiceGrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:650px){.jobsGrid{grid-template-columns:minmax(0,1fr)}.careerHero{padding:18px}.careerNav button{font-size:11px;padding:8px}.careerNav .actions{gap:1px}.searchbar label:first-child{flex-basis:100%}.searchbar .primary{width:100%}#interview .line{flex-wrap:wrap}nav{overflow:auto}nav button{font-size:11px}#interview .pad{padding:14px}}
 #interview .similar{white-space:normal;text-align:left;justify-content:flex-start}
+.ragPanel,.answers{padding:16px 18px;border:1px solid #393a57;border-radius:14px;background:linear-gradient(106deg,#191b2a,#121922);margin-bottom:12px}
+.ragRow{display:flex;align-items:center;gap:14px}.ragRow .check{white-space:nowrap}.ragRow small{line-height:1.4}#interview #askJobs{margin:0;flex:1;padding:11px 14px;font-size:14px}#findStatus{color:#cbb9ff;font-size:13px}.listing{position:relative}
+.jobLink{color:inherit;text-decoration:none}.jobLink:after{content:'';position:absolute;inset:0}.jobLink:hover,.jobLink:focus-visible{color:var(--green);text-decoration:underline}.listing .actions,.listing details{position:relative;z-index:1}
+.listing .actions{gap:7px}.listing .actions button,.applyJob{padding:8px 11px;font-size:12px}
+#interview .applyJob{border:1px solid #395537;background:#253529;color:#c0f897;border-radius:9px;text-decoration:none;font-weight:600;white-space:nowrap}#interview .applyJob:hover{background:#395537}
+.answers article{margin-top:14px;border-top:1px solid #384051;padding-top:12px}.answers .jobMeta{margin-bottom:7px}.citation{color:#abefd7;font-weight:550}.answers p{margin-top:6px}.answers blockquote{color:#c4b6df;margin:7px 0 0;padding-left:12px;border-left:2px solid #816aa3}
+.listing details p{font-size:13px;margin:8px 0;overflow-wrap:anywhere}
+@media(max-width:650px){.ragRow{flex-wrap:wrap;gap:6px}#interview #askJobs{flex-basis:100%}.ragRow button{width:100%}.ragPanel{padding:12px}}

@@ -79,3 +79,11 @@ Open [Careers](http://127.0.0.1:8080/interview) after starting the server. Openi
 - Saved searches, inbox items and bookmarks use local browser storage. The application keeps the profile and transcript in tab memory. Avoid sensitive data, especially on shared hosts. AI features require the server environment variable OPENAI_API_KEY, use the same model setting as the performance assistant and may incur fees.
 
 Run `python tests/careers_browser.py` with the local server running and Playwright installed. This test uses simulated listings, provider responses and desktop notifications. The standard unittest suite also covers employer source validation and the interview response parser.
+
+### Search descriptions and open applications
+
+In **Careers → Job radar**, choose a location and optionally a company and career stage. Use **Search postings** for a query such as “C++ low latency trading”. Clear the location for worldwide results. The separate title field controls newest-first browsing and saved alerts. A description search is a one-time query.
+
+- Click a job card, its title or **Apply ↗** to open the exact HTTPS application URL provided by the employer board in a new tab. **Prepare** stays in Nexus. Nothing is submitted on your behalf. A posting can close between feed refreshes.
+- Search uses an in-memory SQLite FTS5 index with BM25 ranking over titles, employers, locations and full descriptions. A simpler keyword ranking is used if FTS5 is unavailable. Up to twelve results include contiguous excerpts. No API key is needed for this step.
+- **Compare with OpenAI** sends the question and up to five retrieved excerpts and their role metadata to the configured provider. It requires OPENAI_API_KEY and may incur API fees. The server accepts only citations whose listing IDs and quoted text match those excerpts. All links are assembled from the employer feed. Interpretations still require human review. Unavailable AI or rejected citations leave the original listings accessible.

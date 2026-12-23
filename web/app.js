@@ -27,7 +27,7 @@ function modal(name,html){
  if(!$('modal').open)$('modal').showModal()
 }
 async function api(path,data={}){
- const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Studio':token},body:JSON.stringify(data),signal:AbortSignal.timeout(['ask','interview','jobs','job','fit'].includes(path)?30000:5500)})
+ const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Studio':token},body:JSON.stringify(data),signal:AbortSignal.timeout(path==='job-search'?55000:['ask','interview','jobs','job','fit'].includes(path)?30000:5500)})
  const body=await res.json()
  if(!res.ok)throw Error(body.error)
  return body
