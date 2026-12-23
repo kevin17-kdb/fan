@@ -1,4 +1,18 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Branchroom · Spreadsheet workspace</title><link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"></head>
-<body><header><div class="bar"><img src="/logo.svg" width="34" alt=""><b>Branchroom</b><span class="divider"></span><button data-act="books" data-i="folder">Workbooks ⌄</button><div class="grow"></div><span id="saved">Opening…</span><button data-act="help" data-i="help" aria-label="Help"></button><button id="avatar" data-act="profile" aria-label="Profile">YO</button></div></header>
-<main id="main"><p>Opening your workspace…</p></main><dialog id="dialog"></dialog><div id="toast" role="status"></div>
-<input hidden type="file" id="file" accept=".csv,text/csv"><script type="module" src="/app.js"></script></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nexus · Compute studio</title><link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><div class="brand"><img src="/logo.svg" alt="" width="33">Nexus</div><nav id="nav"></nav><div class="grow"></div><button id="help" aria-label="How it works">?</button><button id="invite">＋ Connect device</button><button id="ai" class="accent">✧ Ask AI</button></header>
+<main>
+<div class="title"><div><div class="over" id="over"></div><h1 id="title"></h1></div><div class="row"><span id="online"></span><button class="primary" id="new">＋ New render</button></div></div>
+<div id="orbit" class="layout">
+<section class="map"><div class="row overlay"><div class="live"><i></i> LIVE</div><span id="count"></span></div>
+<canvas id="floor" aria-label="Drag to rotate the cluster or select a worker"></canvas>
+<div class="zoom"><button data-zoom="0.12">+</button><button data-zoom="-0.12">−</button><button data-zoom="0" title="Reset view">⌾</button></div>
+<div class="hint">↔ &nbsp;Drag to rotate</div>
+<div id="metrics"></div></section>
+<div class="right"><section id="preview"><div class="line"><h2>Render output</h2><span id="jobstatus"></span></div><div id="image"><img src="/cover.jpg" alt="Eclipse sample ray trace" id="cover"><canvas id="pixels" hidden></canvas><div id="scene"></div></div><div id="job"></div></section>
+<section><div class="line"><h2>Workers</h2><button id="configure">Configure</button></div><div id="workers"></div></section></div>
+</div>
+<div id="other" hidden></div>
+<section id="feed"><div class="line"><h2>Activity</h2><button id="history">View replay ↗</button></div><div id="events"></div></section>
+</main><dialog id="modal"></dialog><div id="toast" role="status"></div>
+<script type="module" src="/app.js"></script></body></html>

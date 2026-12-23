@@ -1,91 +1,83 @@
-"""Run against a disposable local server with Python Playwright installed."""
-import os,subprocess,sys
+"""Start server.py on localhost first. Optional end-to-end checks with Playwright."""
+import os
+import json
+import tempfile
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-with sync_playwright() as p:
+with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     browser=p.chromium.launch(executable_path=os.getenv('CHROME'))
-    ctx=browser.new_context(viewport={'width':1400,'height':950})
-    t=ctx.new_page()
-    t.set_default_timeout(4000)
+    t=browser.new_page(viewport={'width':1440,'height':1020})
+    t.set_default_timeout(7000)
     errors=[]
     t.on('pageerror',lambda e:errors.append(str(e)))
-    t.goto('http://127.0.0.1:8080/')
+    t.goto('http://127.0.0.1:8080')
+    t.wait_for_selector('.worker')
+    t.wait_for_timeout(1000)
     def click(name):
         t.locator('[data-act="'+name+'"]').first.click()
-        t.wait_for_timeout(100)
-    t.wait_for_selector('#copilot')
-    click('prompt')
-    assert '₹2,36,350' in t.inner_text('#response')
-    click('applyPlan')
-    assert '₹2,36,350' in t.inner_text('.metric')
-    click('demo')
-    click('review')
-    t.wait_for_selector('.flag4')
-    assert '241,150' in t.inner_text('aside')
-    click('race')
-    assert '4 of 6' in t.inner_text('main')
-    with t.expect_download() as dl:
-        click('test')
-    subprocess.run([sys.executable,dl.value.path()],check=True,env=dict(os.environ,PYTHONPATH=os.getcwd()))
-    click('review')
-    click('local')
-    click('head')
-    click('local')
-    click('publish')
-    click('confirm')
-    t.wait_for_selector('#value')
-    t.evaluate("navigator.serviceWorker.ready.then(()=>true)")
-    ctx.set_offline(True)
-    t.wait_for_timeout(200)
-    t.locator('#value').fill('Offline edit')
-    t.wait_for_timeout(250)
-    t.reload()
-    t.wait_for_selector('#value')
-    assert t.input_value('#value')=='Offline edit'
-    ctx.set_offline(False)
-    t.wait_for_timeout(500)
-    click('handoff')
-    url=t.input_value('#url')
-    second=browser.new_page(viewport={'width':390,'height':844})
-    second.goto(url)
-    second.wait_for_selector('#value',timeout=4000)
-    assert second.input_value('#value')=='Offline edit'
-    assert second.evaluate('document.documentElement.scrollWidth')<=390
+    def page(name):
+        t.locator('[data-page="'+name+'"]').click()
+    def run():
+        t.click('#new')
+        t.select_option('[name=width]','640')
+        t.select_option('[name=samples]','16')
+        t.click('#settings button')
+        t.wait_for_selector('[data-act=stop]')
+    def get(name,which):
+        with t.expect_download() as dl:
+            click(which)
+        path=Path(tmp)/name
+        dl.value.save_as(path)
+        return path.read_bytes()
+    run()
+    t.locator('.worker:has-text("Tile")').first.click()
+    click('toggle')
+    t.wait_for_selector('[data-act=download]',timeout=45000)
+    t.wait_for_timeout(800)
+    first=get('first.png','download')
+    assert first[:4]==bytes([137,80,78,71])
+    page('chronos')
+    click('fault')
+    assert 'requeued' in t.inner_text('#log')
+    trace=json.loads(get('events.json','trace'))
+    events=trace['events']
+    lost=[e for e in events if e['kind']=='offline'][0]
+    assert any(e['kind']=='finished' and e['tile']==lost['tile'] and e['node']!=lost['node'] for e in events)
+    assert len({e['tile'] for e in events if e['kind']=='finished'})==160
+    print('Recovered',lost,'elapsed',trace['job']['elapsed'])
+    click('play')
+    t.wait_for_timeout(800)
+    page('synapse')
+    assert '1 tile requeued' in t.inner_text('#other')
+    click('ask')
     click('close')
-    click('books')
-    with t.expect_file_chooser() as chooser:
-        click('import')
-    chooser.value.set_files(dict(name='test.csv',mimeType='text/csv',buffer=b'item,cost\nfoo,3'))
-    t.get_by_text('test.csv',exact=True).wait_for()
-    other=ctx.new_page()
-    other.goto(t.url)
-    other.wait_for_selector('#value',timeout=4000)
-    other.wait_for_timeout(250)
-    t.locator('#value').fill('first draft')
-    t.wait_for_timeout(200)
-    other.locator('#value').fill('second draft')
-    other.wait_for_timeout(200)
-    click('books')
-    assert '(backup)' in t.inner_text('dialog')
+    page('orbit')
+    t.locator('.worker:has-text("Offline")').first.click()
+    click('toggle')
+    t.wait_for_timeout(850)
+    run()
+    t.wait_for_selector('[data-act=download]',timeout=45000)
+    t.wait_for_timeout(900)
+    assert get('next.png','download')==first
+    page('nexus')
+    t.locator('[data-replay]').last.click()
+    click('fault')
+    assert 'requeued' in t.inner_text('#log')
+    t.set_viewport_size({'width':390,'height':850})
+    for view in ('orbit','nexus','synapse','chronos'):
+        page(view)
+        assert t.evaluate('document.documentElement.scrollWidth')<=390,view
+    page('orbit')
+    t.click('#new')
+    t.click('#custom summary')
+    t.wait_for_selector('#sample')
+    click('add')
+    assert t.locator('#object option').count()==5
+    t.locator('[data-axis="0"]').fill('1.5')
+    click('remove')
+    assert t.locator('#object option').count()==4
     click('close')
-    click('fork')
-    t.get_by_text('test.csv · copy of v1',exact=True).wait_for()
-    click('home')
-    click('compare')
-    for i,number in enumerate([10,20,30]):
-        t.locator('#compare input').nth(i).set_input_files(dict(name='orders.csv',mimeType='text/csv',
-            buffer=f'Item,Qty,Total\nParts,{number},=B2*2'.encode()))
-    t.locator('#compare button').click()
-    t.wait_for_selector('.pick')
-    assert '60' in t.inner_text('.metric')
-    t.locator('#chat input').fill('lowest cost')
-    t.locator('#chat button').click()
-    t.wait_for_selector('[data-act=applyPlan]')
-    click('applyPlan')
-    assert '40' in t.inner_text('.metric')
-    click('sheet')
-    click('assistant')
-    assert t.locator('#chat input').is_visible()
     assert not errors,errors
-    print('Browser checks passed')
+    print('Identical PNG, history, replay, profile and mobile checks passed')
     browser.close()
