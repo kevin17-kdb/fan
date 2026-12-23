@@ -1,4 +1,5 @@
-edgewise
+/merge.so
+*.sqlite*
 .env*
 __pycache__/
 *.pyc

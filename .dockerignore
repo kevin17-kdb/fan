@@ -1,0 +1,7 @@
+*
+!web/
+!web/*
+!Makefile
+!engine.cpp
+!server.py
+!core.py
