@@ -79,3 +79,11 @@ class Checks(unittest.TestCase):
         with patch.dict(os.environ,OPENAI_API_KEY='mock'),patch('urllib.request.urlopen',return_value=BytesIO(b'{"output":[{"content":[{"type":"output_text","text":"Example"}]}]}')) as send:
             self.assertEqual(api('explain',dict(cell='C4'))['text'],'Example')
             self.assertIn(b'"store": false',send.call_args.args[0].data)
+
+    def test_compare(self):
+        data=dict(original='ID,Qty\na,1\nb,2',mine='ID,Qty\na,3\nb,4',theirs='ID,Qty\na,5\nb,2')
+        doc=api('compare',data)
+        self.assertEqual(api('review',doc)['conflicts'],['B2'])
+        for invalid in ['ID,Qty\nb,2\na,1','ID,Qty\na,5\na,2','Name,Qty\na,5\nb,2']:
+            with self.assertRaises(ValueError):
+                api('compare',dict(data,mine=invalid))

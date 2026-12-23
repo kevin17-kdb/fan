@@ -1,3 +1,4 @@
+import {intent,explore,targets} from './assistant.js'
 import {get,put,pos,cell,calculator} from './calc.js'
 const $=s=>document.querySelector(s),main=$('#main'),dialog=$('#dialog')
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -78,6 +79,7 @@ function preview(){
  return rows
 }
 function recalc(k){
+ decisionPage=0
  const a=get(r.original,k),b=get(d.rows,k),c=get(r.head,k)
  const f=b===a?(c===a?0:2):c===a?1:b===c?3:4
  if(f)r.changes[k]=f;else delete r.changes[k]
@@ -88,6 +90,8 @@ function focus(k){
 }
 async function refresh(){
  const fresh=await api('review',d)
+ decisionPage=0
+ clearAnswer()
  if(d.target!==fresh.target){d.choices={};toast('New revision found. Please review again.')}
  d.target=fresh.target;r=fresh;offline=false
  if(tab==='review'&&!all().includes(key)&&pending().length)focus(pending()[0])
@@ -95,15 +99,15 @@ async function refresh(){
  await persist();render()
 }
 async function load(doc){
- d=doc;key='A1';page=0;tab='review';traces=null
+ d=doc;key='A1';page=0;tab='home';traces=null;decisionPage=0;target='';clearAnswer()
  await refresh()
- if(!all().length){tab='sheet';render();await persist()}
+ if(!all().length&&d.target===d.base){tab='sheet';render();await persist()}
 }
 async function resume(id){
  const saved=await storage('get',id)
  if(!saved)return load(await api('open',{id}))
  ;({d,r,key,tab}=saved)
- seen=saved.stamp;focus(key);if(tab==='race')tab='review'
+ seen=saved.stamp;focus(key);clearAnswer();decisionPage=0;target='';if(tab==='race'||all().length)tab='home'
  offline=!navigator.onLine;render()
  try{await refresh()}catch(e){offline=true;await persist();render();toast(e.message)}
 }
@@ -181,15 +185,89 @@ function race(){
  <h3>${traces.filter(t=>t[3].blocked).length} of 6 orderings require review</h3><p>The other two are serial. The second editor reads the updated value. Counts describe schedules, not real-world probabilities.</p>
  ${btn('test','Download Python regression test','outline','down')}</section>`
 }
+let target='',answer='',plan=null,question='',decisionPage=0
+function clearAnswer(){answer='';plan=null;question=''}
+function titleOf(k){
+ const title=get(d.rows,'A'+k.slice(1)),field=get(d.rows,k[0]+'1')
+ return [k[0]!=='A'?title:'',k.slice(1)!=='1'?field:''].filter(Boolean).join(' · ').slice(0,65)||k
+}
+function amount(n){
+ return Number.isFinite(n)?(isDemo()?'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:4}):fmt(n)):'—'
+}
+function isDemo(){return d.name==='Soundwave Festival'&&get(d.rows,'E14')==='=SUM(E2:E13)'}
+function topSummary(){
+ const n=pending().length
+ return n? `${all().length} cells have competing edits. ${n} still need your decision. ${Object.keys(r.changes).length-all().length} other changes merge automatically.`:
+  'No decisions left. Check the preview before publishing or exporting your sheet.'
+}
+function localAnswer(q){
+ const result=intent(q),keys=pending()
+ plan=null
+ if(result==='summary')return topSummary()+' '+keys.slice(0,5).map(k=>titleOf(k)+' ('+k+')  '+get(d.rows,k)+' vs '+get(r.head,k)).join('\n')
+ if(result==='recovery')return 'Drafts save in this browser. Open Workbooks to find earlier drafts or backups. Use Workbook → Move draft to transfer an unpublished copy before changing devices.'
+ if(result==='publish')return 'Choose a value for every orange conflict. Check the merged sheet in Merge review, then publish a new version. You can also download a CSV.'
+ if(!['budget','impact'].includes(result))return 'I can summarize changes, compare formula impact, minimize a total or explain recovery and publishing. Try one of the suggestions below.'
+ if(!target)return 'This sheet has no formulas to optimize. Add a formula such as =SUM(B2:B5) in an empty cell of your draft, then return here.'
+ const match=q.replace(/\b[A-Z]\d+\b/gi,'').replaceAll(',','').match(/\d+(?:\.\d+)?\s*(?:k\b|lakh\b)?/i)
+ const cap=match?parseFloat(match[0])*(/lakh/i.test(match[0])?100000:/k/i.test(match[0])?1000:1):Infinity
+ const report=explore(preview(),d.rows,r.head,keys,target,cap)
+ if(result==='impact'){
+  const first=report.effects[0]
+  if(!first)return 'No valid one-cell comparison for '+target+'.'
+  return first.delta===0?'No single switch changes '+target+' with the other open cells set to incoming.':
+   titleOf(first.key)+' has the largest single effect on '+target+'. Choosing your value instead of incoming '+(first.delta<0?'reduces':'increases')+' the result by '+amount(Math.abs(first.delta))+'. Other open cells use incoming values.'
+ }
+ const opt=Number.isFinite(cap)&&report.fit?report.fit:report.cheapest
+ plan=opt.choices
+ return (Number.isFinite(cap)?report.fit?'Within '+amount(cap)+' with the fewest switches from incoming.':'No combination fits '+amount(cap)+'. Lowest available result shown.':'Lowest available result.')+
+  '\n'+target+' = '+amount(opt.value)+' · '+report.valid+' of '+report.count+' combinations numeric.'+
+  '\n'+Object.entries(plan).map(([k,v])=>titleOf(k)+' → '+(v||'blank')).join('\n')+'\nCheck requirements before applying.'
+}
+function askLocal(q){
+ question=q
+ try{answer=localAnswer(q)}catch(e){answer=e.message;plan=null}
+ render()
+ $('#response')?.scrollIntoView({block:'nearest'})
+}
+function desk(){
+ const rows=preview(),keys=all(),open=pending(),sample=isDemo(),formulas=targets(rows)
+ if(!formulas.includes(target))target=formulas[0]||''
+ const total=target?calculator(rows)(target):null
+ const start=decisionPage*8
+ const list=keys.slice(start,start+8).map(k=>{
+  const chosen=Object.hasOwn(d.choices,k)
+  const option=(side,v)=>btn('pick',`<small>${side==='mine'?'Yours':'Incoming'}</small><strong>${show(v)}</strong>${chosen&&d.choices[k]===v?icon('tick'):''}`,'pick '+(chosen&&d.choices[k]===v?'picked':''),'',`data-key="${k}" data-side="${side}"`)
+  return `<div class="decision"><div><b>${esc(titleOf(k))}</b><small>${k} · Original ${show(get(r.original,k))}</small>${chosen?'<small class="done">Selected '+show(d.choices[k])+'</small>':''}</div>${option('mine',get(d.rows,k))}${option('peer',get(r.head,k))}${btn('detail','→','outline','','data-key="'+k+'" aria-label="Inspect '+k+'"')}</div>`
+ }).join('')
+ return `<section class="hero"><div><div class="eyebrow">${sample?'SAMPLE WORKSPACE  /  FESTIVAL BUDGET':'WORKSPACE  /  VERSION '+r.target}</div><h2>${open.length?open.length+' '+(open.length===1?'edit needs':'edits need')+' your decision':keys.length?'Ready for final review':'Compare spreadsheet versions'}</h2>
+ <p>${sample&&open.length?'You and Mira edited the same budget. Pick the numbers to keep, or ask the assistant to find a plan within your budget.':open.length?topSummary():'Start with the original CSV and two edited copies. Keep independent edits and review only the overlaps.'}</p>
+ <div class="actions">${btn('compare','Compare CSV files','importer','merge')}${btn('demo','Try sample','ghost','replay')}</div></div>
+ <div class="metric"><small>${target?'Preview · '+target:'Changed cells'}</small><strong>${target?amount(total):Object.keys(r.changes).length}</strong><small>${target?'Open decisions use incoming values':keys.length+' overlapping edits'}</small></div></section>
+ <div class="layout home"><section class="card"><div class="tools"><h2>Decisions</h2><span class="pill mint">${keys.length-open.length} of ${keys.length} reviewed</span></div>
+ ${list||'<div class="pad"><p>No competing edits. Use Workbook to edit your draft, or compare copies above.</p></div>'}
+ <div class="tools">${keys.length>8?btn('earlier','‹')+(decisionPage+1)+' / '+Math.ceil(keys.length/8)+btn('later','›'):''}${btn('review','View merged sheet','outline','sheet')}${btn('export','Download CSV','outline','down',open.length?'disabled title="Resolve decisions first"':'')}</div></section>
+ <aside class="copilot" id="copilot"><div class="line"><h2>${icon('ai')} Ask Branchroom</h2><span class="pill purple">Local assistant</span></div>
+ ${formulas.length?`<label>Analyze formula${formulas.length>500?' (last 500)':''}<select id="target">${formulas.slice(0,500).map(k=>'<option '+(k===target?'selected':'')+' value="'+k+'">'+esc(k+' · '+titleOf(k))+'</option>').join('')}</select></label>`:''}
+ <div id="response" aria-live="polite">${esc(answer||(sample&&open.length?'Want to keep spending under ₹2,40,000? I can test the combinations and show which numbers to choose.':topSummary()))}</div>
+ ${plan?btn('applyPlan','Apply to preview','primary','tick'):''}
+ <div class="prompts">${sample&&open.length?btn('prompt','Stay under ₹2,40,000'):''}${target&&open.length?btn('prompt','Biggest impact?')+btn('prompt','Lowest cost'):''}${btn('prompt','What changed?')}</div>
+ <form id="chat" class="row"><input maxlength="300" required placeholder="Ask about changes or costs…" aria-label="Question" value="${esc(question)}"><button class="primary" aria-label="Ask locally">↑</button></form>
+ ${btn('cloud',r.ai?'Ask OpenAI · Key configured':'Connect OpenAI','ai','ai')}<small>Local mode recognizes five question types and computes answers in your browser.</small></aside></div>`
+}
+function compareDialog(){
+ modal('Compare three CSV files',`<p>Upload the shared original and two edited copies. All three need matching headers and the same unique IDs in column A, in the same order.</p>
+ <form id="compare">${['Original file','Your edited copy','Teammate’s edited copy'].map(label=>'<label>'+label+'<input type="file" accept=".csv,text/csv" required></label>').join('')}<small>Each file goes to this Branchroom server. No file is sent to OpenAI.</small><button class="primary">Find differences</button></form>`)
+}
+
 function render(){
  const scroll=$('.scroll'),old=scroll?[scroll.scrollTop,scroll.scrollLeft]:[0,0]
  $('#avatar').textContent=author.slice(0,2).toUpperCase()
  const n=pending().length
  main.innerHTML=`<div class="head"><div><h1>${esc(d.name)}</h1><p>Version ${d.base} → v${r.target} &nbsp;·&nbsp; ${Object.keys(r.changes).length} changed cells &nbsp;·&nbsp; ${esc(r.log[0][1])} published v${r.target}</p></div>
- <div class="actions">${btn('refresh','','outline','sync','aria-label="Refresh" title="Refresh"')}${btn('share','Share','outline','share')}${btn('publish','Publish merge','primary','tick',n?'disabled title="Resolve conflicts first"':'')}</div></div>
- <div class="tabs">${[['sheet','Workbook','sheet'],['review','Merge review '+(n?'<span class="pill orange">'+n+'</span>':''),'merge'],['race','Race replay','replay']].map(([k,t,i])=>btn(k,t,tab===k?'on':'',i)).join('')}</div>
+ <div class="actions">${btn('assistant','Ask AI','spark','ai')}${btn('refresh','','outline','sync','aria-label="Refresh" title="Refresh"')}${btn('share','Share','outline','share')}${btn('publish','Publish merge','primary','tick',n?'disabled title="Resolve conflicts first"':'')}</div></div>
+ <div class="tabs">${[['home','Overview','box'],['sheet','Workbook','sheet'],['review','Merge review '+(n?'<span class="pill orange">'+n+'</span>':''),'merge'],['race','Race replay','replay']].map(([k,t,i])=>btn(k,t,tab===k?'on':'',i)).join('')}</div>
  ${offline?'<div class="note">Offline · local editing remains available. Reconnect to sync.</div>':''}
- <div class="layout">${tab==='race'?race():table()}${inspector()}</div>`
+ ${tab==='home'?desk():`<div class="layout">${tab==='race'?race():table()}${inspector()}</div>`}`
  if($('.scroll')){$('.scroll').scrollTop=old[0];$('.scroll').scrollLeft=old[1]}
 }
 function download(name,content){
@@ -225,6 +303,7 @@ async function enterRace(){
  traces=data.traces;step=3;order=1;tab='race'
 }
 async function choose(v){
+ clearAnswer()
  d.choices[key]=v
  if(pending().length)focus(pending()[0])
  else toast('All conflicts resolved. Review before publishing.')
@@ -239,13 +318,37 @@ async function books(){
   const s=await storage('get',id)
   html+=btn('open',esc(s.d.name)+(id.startsWith('backup')?' (backup)':'')+'<small>v'+s.d.base+'</small>','option','sheet','data-id="'+esc(id)+'"')
  }
- modal('Workbooks',`<p>On this browser</p>${html}<div class="sep"></div>${btn('import','Import CSV','primary')}${btn('new','New workbook','outline')}${btn('demo','Create festival sample','outline')}`)
+ modal('Workbooks',`<p>On this browser</p>${html}<div class="sep"></div>${btn('compare','Compare three CSV files','primary')}${btn('import','Import CSV','outline')}${btn('new','New workbook','outline')}${btn('demo','Create festival sample','outline')}`)
 }
 function link(action,token){
  const url=location.origin+'/#'+action+'='+token
  modal(action==='book'?'Share workbook':'Move a draft',`<p>${action==='book'?'Anyone with this link can read and publish revisions. Open it in another browser profile for a second editor. Unpublished changes stay here.':'One use within 15 minutes. Includes unpublished changes. Use only on a trusted device.'}</p><input readonly id="url" value="${esc(url)}">${btn('copy','Copy link','primary')}`)
 }
 async function action(a,b){
+ if(a==='home'||a==='assistant'){
+  tab='home';render();await persist()
+  if(a==='assistant'){$('#copilot').scrollIntoView({block:'nearest'});$('#chat input').focus({preventScroll:true})}
+  return
+ }
+ if(a==='earlier'||a==='later'){
+  decisionPage=Math.max(0,Math.min(Math.ceil(all().length/8)-1,decisionPage+(a==='earlier'?-1:1)));render();return
+ }
+ if(a==='compare')return compareDialog()
+ if(a==='prompt')return askLocal(b.textContent)
+ if(a==='applyPlan'&&plan){
+  Object.assign(d.choices,plan);clearAnswer();render();await persist();toast('Preview updated. Check the choices before publishing.');return
+ }
+ if(a==='pick'||a==='detail'){
+  focus(b.dataset.key);clearAnswer()
+  if(a==='detail')tab='review'
+  else if(d.choices[key]===get(b.dataset.side==='mine'?d.rows:r.head,key))delete d.choices[key]
+  else d.choices[key]=get(b.dataset.side==='mine'?d.rows:r.head,key)
+  render();await persist();reveal();return
+ }
+ if(a==='cloud'){
+  if(!r.ai)return modal('Connect OpenAI','<p>The local assistant works now. To enable generative answers, set OPENAI_API_KEY in the environment running server.py and restart the server. Refresh the workbook after restarting.</p><p>Keep the key on the server. Never paste it into a workbook or commit it to GitHub. API usage may incur charges.</p>')
+  return modal('Ask OpenAI',`<p>Send your question, selected formula address and preview result, and the first 8 conflicts with row labels, original values, edits and selections to OpenAI. No changes are applied.</p><form id="cloud"><input maxlength="300" required value="${esc($('#chat input').value||'What should I check before approving these edits?')}"><button class="primary">Send to OpenAI</button></form>`)
+ }
  if(a==='close'){dialog.close();return}
  if(a==='books')return books()
  if(a==='profile')return modal('Your display name',`<form id="profile"><input required maxlength="50" value="${esc(author)}"><button class="primary">Save name</button></form><p>This identifies revisions and is not a verified identity.</p>`)
@@ -272,6 +375,7 @@ async function action(a,b){
   catch(e){if(e.message.includes('Refresh')){tab='review';await refresh()}throw e}
   return
  }
+ if(a==='ai'&&!r.ai)return action('assistant',b)
  if(a==='ai')return modal('AI conflict review',`<p>${r.ai?'Send this cell’s three values and up to eight affected formula results to OpenAI? The suggestion will not change your sheet.':'AI is off. Set OPENAI_API_KEY on the server and restart. Formula impact works locally without a key.'}</p>${r.ai?btn('ask','Send for review','primary','ai'):''}`)
  if(a==='ask'){
   b.textContent='Analyzing…'
@@ -320,6 +424,20 @@ document.addEventListener('submit',e=>{
  e.preventDefault()
  const form=e.target,value=form.querySelector('input').value
  run(async()=>{
+  if(form.id==='chat')return askLocal(value)
+  if(form.id==='cloud'){
+   const edits=all().slice(0,8).map(k=>({cell:k,label:titleOf(k),original:get(r.original,k),yours:get(d.rows,k),incoming:get(r.head,k),selected:d.choices[k]}))
+   form.querySelector('button').textContent='Asking…'
+   const result=await api('explain',{question:value,edits,target,previewResult:target?calculator(preview())(target):null})
+   dialog.close();clearAnswer();answer='OpenAI · '+result.text;question=value;render();return
+  }
+  if(form.id==='compare'){
+   const files=Array.from(form.querySelectorAll('input'),x=>x.files[0])
+   if(files.some(f=>f.size>4000000))throw Error('Each file must be under 4 MB.')
+   const [original,mine,theirs]=await Promise.all(files.map(f=>f.text()))
+   const doc=await api('compare',{name:files[0].name,original,mine,theirs})
+   dialog.close();return load(doc)
+  }
   if(form.id==='profile'){
    author=value.trim()||'You';localStorage.author=author;dialog.close();render()
   }else if(form.id==='custom')await choose(value)
@@ -332,11 +450,12 @@ document.addEventListener('submit',e=>{
 })
 document.addEventListener('input',e=>{
  if(e.target.id!=='value')return
- put(d.rows,key,e.target.value);recalc(key)
+ clearAnswer();put(d.rows,key,e.target.value);recalc(key)
  const td=$('.chosen');if(td)td.textContent=e.target.value
  persist().catch(e=>toast(e.message))
 })
 document.addEventListener('change',e=>{
+ if(e.target.id==='target'){target=e.target.value;clearAnswer();render()}
  if(e.target.id==='order'){order=+e.target.value;step=3;render()}
  if(e.target.id==='file')run(async()=>{
   const f=e.target.files[0];e.target.value=''
