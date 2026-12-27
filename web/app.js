@@ -5,6 +5,7 @@ import {pool} from './compute.js'
 const $=id=>document.getElementById(id)
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const local=['localhost','127.0.0.1'].includes(location.hostname)
+let engine='Ollama',aiReady=false,model=''
 let token=location.hash.startsWith('#join=')?location.hash.slice(6):sessionStorage.studio
 const prefix=Array.from(crypto.getRandomValues(new Uint8Array(3)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase()
 let slots=Number(localStorage.slots??(local?4:1))
@@ -27,7 +28,7 @@ function modal(name,html){
  if(!$('modal').open)$('modal').showModal()
 }
 async function api(path,data={}){
- const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Studio':token},body:JSON.stringify(data),signal:AbortSignal.timeout(path==='job-search'?55000:['ask','interview','jobs','job','fit'].includes(path)?30000:5500)})
+ const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Studio':token},body:JSON.stringify(data),signal:AbortSignal.timeout(['job-search','ask','interview','fit'].includes(path)?215000:['jobs','job'].includes(path)?30000:5500)})
  const body=await res.json()
  if(!res.ok)throw Error(body.error)
  return body
@@ -136,7 +137,7 @@ function navigate(name){
  $('interview').hidden=!practice
  for(const id of ['invite','help','ai','online','new'])$(id).hidden=practice
  if(practice&&!interviewStarted){
-  initInterview($('interview'),api,state.ai)
+  initInterview($('interview'),api,aiReady,engine)
   interviewStarted=true
  }
  if(!practice&&!computeStarted){
@@ -198,8 +199,8 @@ setInterval(()=>{if(playing&&page==='chronos'){cursor++;replay()}},65)
 function activeJob(){return state.runs.find(j=>j.id===archive)||current}
 function ai(){
  const j=activeJob(),events=histories.get(j?.id)?.events||[]
- modal('✧  Performance assistant',`<span class="label">LOCAL METRICS</span><p>${advice(events)}</p><span class="label">OPENAI · ${state.ai?'KEY CONFIGURED':'NOT CONFIGURED'}</span>
- ${!state.ai?'<p>Set OPENAI_API_KEY on the server and restart to enable generative analysis. The metrics above are computed locally.</p>':!j?'<p>Start a render first.</p>':`<form class="stack" id="question" data-job="${j.id}"><input name="question" required maxlength="400" value="What should I change for my next run?"><small>Send your question, worker IDs, job settings, timings and interruption counts to OpenAI. Image pixels stay here.</small><button class="accent">Send to OpenAI</button><p id="answer"></p></form>`}`)
+ modal('✧  Performance assistant',`<span class="label">LOCAL METRICS</span><p>${advice(events)}</p><span class="label">${esc(engine)} · ${aiReady?'CONFIGURED':'SETUP NEEDED'}</span>
+ ${!aiReady?'<p>Open AI settings for setup instructions. Timing summaries are available now.</p>':!j?'<p>Start a render first.</p>':`<form class="stack" id="question" data-job="${j.id}"><input name="question" required maxlength="400" value="What should I change for my next run?"><small>Send your question, worker IDs, job settings, timings and interruption counts to ${engine}. Image pixels stay here.</small><button class="accent">Send to ${engine}</button><p id="answer"></p></form>`}`)
 }
 async function action(a){
  const j=activeJob(),h=histories.get(j?.id)
@@ -238,6 +239,20 @@ document.addEventListener('click',e=>{
 $('help').onclick=()=>modal('Run a fault test','<p>1. Start a fine or ultra render in Orbit. Each server on the map represents a browser worker. Multiple workers may share one device.</p><p>2. Click a busy node and disconnect it. Watch the remaining nodes finish the image.</p><p>3. Open Chronos and find the interruption. Compare tile timings in Synapse. Nexus lists saved runs for this session.</p>')
 $('new').onclick=newJob
 $('ai').onclick=ai
+$('provider').onclick=()=>{
+ modal('AI settings',`<span class="label">${engine} · ${aiReady?'Configured':'Setup needed'}</span>
+ <p>Model · ${esc(model)}</p>
+ ${engine==='Ollama'?`<p>AI runs on the Nexus host. No paid provider key is needed. Install <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer" style="color:var(--green)">Ollama</a>, start it and run this in a terminal on that computer.</p><code>ollama pull ${esc(model)}</code><small>Reload after setup. Download your interview report first.</small>`:'<p>Hosted mode uses OPENAI_API_KEY on the server. Charges may apply. Restart with NEXUS_AI=ollama for local inference.</p>'}
+ ${local?'<button id="copyLocal" class="primary">Copy Nexus API key</button><small>This key is for scripts calling your local Nexus AI endpoints. It expires on restart. Keep it private. The website already authenticates automatically.</small>':''}`)
+ if(local)$('copyLocal').onclick=async e=>{
+  const b=e.currentTarget
+  try{
+   const {key}=await api('local-key')
+   await navigator.clipboard.writeText(key)
+   b.textContent='Copied to clipboard'
+  }catch{b.textContent='Allow clipboard access and retry'}
+ }
+}
 $('history').onclick=()=>navigate('chronos')
 $('configure').onclick=()=>modal('Local workers',`<form class="stack" id="slots"><label>CPU workers in this tab<select name="n">${[0,1,2,3,4,5,6,7,8].map(i=>'<option '+(i===slots?'selected':'')+'>'+i+'</option>').join('')}</select></label><p>Zero switches to monitoring only. Removed workers expire after seven seconds. Maximum 16 workers across the studio.</p><button class="primary">Save</button></form>`)
 $('invite').onclick=()=>modal('Connect a trusted device',`<p>For another computer on private Wi-Fi, start the server with HOST=0.0.0.0 before rendering. Replace HOST-IP below with its LAN address. On this computer, use another browser tab.</p><input readonly value="${esc(local?'http://HOST-IP:'+location.port:location.origin)}/#join=${esc(token)}"><small>Anyone with this link has full studio control, including configured AI usage. HTTP traffic is unencrypted. Use a trusted network only.</small>`)
@@ -281,8 +296,8 @@ async function start(){
  if(local)token=(await (await fetch('/session')).json()).token
  if(!token)throw Error('Use the complete invite link from the host.')
  sessionStorage.studio=token;history.replaceState(null,'',location.pathname)
- state.ai=(await api('capabilities')).ai
- if(localStorage.nexusAlerts&&location.pathname!=='/interview'){initInterview($('interview'),api,state.ai);interviewStarted=true}
+ const caps=await api('capabilities');engine=caps.engine||'Ollama';aiReady=caps.ai;model=caps.model||'qwen2.5:3b'
+ if(localStorage.nexusAlerts&&location.pathname!=='/interview'){initInterview($('interview'),api,aiReady,engine);interviewStarted=true}
  navigate(location.pathname==='/interview'?'interview':'orbit')
 }
 start().catch(e=>modal('Connection required','<p>'+esc(e.message)+'</p>'))

@@ -45,7 +45,7 @@ class Careers(unittest.TestCase):
             self.assertEqual([j['key'] for j in careers.retrieve(q)],['imc:12'])
             self.assertFalse(careers.retrieve(dict(q,junior=True)))
             self.assertFalse(careers.retrieve(dict(q,where='London')))
-            with patch.dict('os.environ',OPENAI_API_KEY='placeholder'),patch('server.provider') as gen:
+            with patch('server.MODE','openai'),patch.dict('os.environ',OPENAI_API_KEY='placeholder'),patch('server.provider') as gen:
                 gen.return_value={'text':json.dumps(dict(matches=[
                     dict(key='wrong:1',quote=docs['imc:12'],reason='unsupported'),
                     dict(key='imc:12',quote=docs['imc:12'],reason='grounded')]))}

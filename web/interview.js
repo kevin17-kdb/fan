@@ -40,20 +40,22 @@ export function related(current,items){
   return {j,score:score>1?score+Number([...words(j.location)].some(w=>place.has(w))):0}
  }).filter(row=>row.score).sort((a,b)=>b.score-a.score).slice(0,4).map(row=>row.j)
 }
-export function initInterview(root,api,ai){
+export function initInterview(root,api,ai,engine='Ollama'){
+ const setupText='Open AI settings to enable '+engine+'.'
+ const fees=engine==='OpenAI'?' API charges may apply.':' Runs on the Nexus host.'
  const $=id=>root.querySelector('#'+id)
  let feed=null,loading=false,view='search',limit=12,job=null,description='',request=0
  let alerts=getStore('nexusAlerts',[]),saved=getStore('nexusSaved',[]),inbox=getStore('nexusInbox',[])
  let ranked=null,searchId=0
  let session=null,timer,busy=false,profile=''
  const banner=(head,text)=>`<div class="careerHero"><div><span class="label">NEXUS &nbsp; / &nbsp; CAREERS</span><h2>${head}</h2><p>${text}</p></div><svg viewBox="0 0 320 130" aria-hidden="true">${Array.from({length:25},(_,i)=>`<ellipse cx="160" cy="65" rx="125" ry="${15+i*.92}" fill="none" transform="rotate(${i*3-35} 160 65)" stroke="hsl(${168+i*4} 84% 76%)" opacity=".55"/>`).join('')}<circle cx="160" cy="65" r="10" fill="#c0f897"/></svg></div>`
- root.innerHTML=`<div class="careerNav"><div class="actions">${button('search','Job radar')}${button('saved','Saved')}${button('alerts','Alerts')}${button('practice','Interview Studio')}</div><span class="badge">${ai?'OpenAI · key configured':'Local practice · AI setup needed'}</span></div>
+ root.innerHTML=`<div class="careerNav"><div class="actions">${button('search','Job radar')}${button('saved','Saved')}${button('alerts','Alerts')}${button('practice','Interview Studio')}</div><span class="badge">${ai?engine+' · configured':'Fixed practice · AI setup needed'}</span></div>
  <div id="radar">${banner('Find your next engineering role.','Open a job title to visit the employer, or choose Prepare to practice for the role.')}
  <div class="ragPanel">
  <div class="ragRow"><input id="askJobs" type="search" maxlength="500" placeholder="Search descriptions, e.g. C++ low latency trading" aria-label="Search job descriptions">
  ${button('findJobs','Search postings','accent')}</div>
- <div class="ragRow"><label class="check"><input type="checkbox" id="useModel" ${ai?'':'disabled'}> Compare with OpenAI</label>
- <small>${ai?'Sends your question and up to five excerpts to OpenAI.':'Configure OPENAI_API_KEY for AI comparisons.'} Uses location, employer and career stage below. Title keywords apply only to browsing and alerts.</small></div>
+ <div class="ragRow"><label class="check"><input type="checkbox" id="useModel" ${ai?'':'disabled'}> Compare with ${engine}</label>
+ <small>${ai?'Sends your question and up to five excerpts to '+engine+'.'+fees:setupText} Uses location, employer and career stage below. Title keywords apply only to browsing and alerts.</small></div>
  <span id="findStatus" role="status"></span></div>
  <div class="searchbar">
  <label>Title keywords · comma means OR<input id="kw" value="software, backend, C++, quant" placeholder="Engineer, developer"></label>
@@ -68,10 +70,10 @@ export function initInterview(root,api,ai){
  <div class="practiceGrid"><section class="pad stack"><div class="actions"><h2>Your interview brief</h2>${button('sample','Use sample')}</div>
  <label>Project and target posting<textarea id="brief" maxlength="4000" rows="8" placeholder="What did you build? Include your contribution, technical trade-offs and the role you want."></textarea></label>
  <div class="fields"><label>Track<select id="role">${options(tracks)}</select></label><label>Length<select id="rounds"><option value="3">3 rounds</option><option value="5">5 rounds</option></select></label></div>
- <label>Interviewer<select id="mode">${ai?'<option value="ai">OpenAI · personalized follow-ups</option>':''}<option value="local">Local · fixed question bank</option></select></label>
+ <label>Interviewer<select id="mode">${ai?'<option value="ai">' +engine+' · personalized follow-ups</option>':''}<option value="local">Local · fixed question bank</option></select></label>
  <small id="privacy"></small>${button('begin','Start interview →','primary')}</section>
  <section class="pad stack"><h2>What to expect</h2><p>01 &nbsp; Answer one question at a time. The timer measures your pace without cutting you off.</p><p>02 &nbsp; In AI mode, the interviewer challenges a point in your last answer and explains what needs more evidence.</p><p>03 &nbsp; Download your answers, feedback and a practice exercise. The interview stays in this tab until reset or reload.</p>
- ${ai?'':'<p>For AI feedback, set OPENAI_API_KEY in the server environment, restart Nexus and reload. Keep the key out of this form.</p>'}</section></div></div>
+ ${ai?'':'<p>For AI feedback, open AI settings and follow the setup instructions.</p>'}</section></div></div>
  <section id="round" hidden class="pad stack"></section></div>`
  function note(t){$('careerNotice').textContent=t}
  function filter(){return {keyword:$('kw').value,where:$('where').value,company:$('company').value,junior:$('junior').checked}}
@@ -173,8 +175,8 @@ export function initInterview(root,api,ai){
   $('detail').innerHTML=`<div class="actions">${button('back','← Back')}${posting(j,'Apply on employer site ↗','applyJob')}</div>
   <h2>${esc(j.title)}</h2><p>${esc(j.company+' · '+j.location)}</p><div class="practiceGrid"><div id="posting">Loading description…</div>
   <div class="stack"><label>Your skills and projects<textarea id="profile" rows="6" maxlength="3000" placeholder="Paste relevant experience without personal contact details.">${esc(profile)}</textarea></label>
-  ${button('mock','Practice this job →','primary')}${button('fit','✧ Analyze fit with OpenAI','accent')}
-  <small>${ai?'Analysis sends your profile and up to 9,000 characters of the posting through this server to OpenAI. API fees may apply.':'AI fit review requires OPENAI_API_KEY on the server. Local practice is available.'}</small><p id="fitResult" role="status"></p></div></div>`
+  ${button('mock','Practice this job →','primary')}${button('fit','✧ Analyze fit with '+engine,'accent')}
+  <small>${ai?'Analysis sends your profile and up to 9,000 characters of the posting through this server to '+engine+'.'+fees:setupText}</small><p id="fitResult" role="status"></p></div></div>`
   const similar=related(j,feed?.jobs||[])
   if(similar.length)$('detail').insertAdjacentHTML('beforeend','<h2>Related openings</h2><small>Based on shared title words and location across all boards</small><div class="stack">'+similar.map(item=>button('open-'+esc(item.key),esc(item.title+' · '+item.company+' · '+item.location),'similar')).join('')+'</div>')
   $('detail').scrollIntoView({block:'start'})
@@ -185,14 +187,14 @@ export function initInterview(root,api,ai){
   }catch(e){if(request===stamp)$('posting').textContent=e.message}
  }
  function privacy(){
-  $('privacy').textContent=$('mode').value==='ai'?'Each turn sends your brief and interview transcript through this server to OpenAI. Remove sensitive data. API charges may apply.':'Fixed questions and self-review prompts stay in this tab. No AI evaluation.'
+  $('privacy').textContent=$('mode').value==='ai'?'Each turn sends your brief and interview transcript through this server to '+engine+'. Remove sensitive data.'+fees:'Fixed questions and self-review prompts stay in this tab. No AI evaluation.'
  }
  function setup(){session=null;clearInterval(timer);$('round').hidden=true;$('setup').hidden=false;privacy()}
  function renderRound(){
   const s=session,n=s.history.length,done=n===s.rounds,last=s.history.at(-1)
   $('setup').hidden=true;$('round').hidden=false
   const feedback=t=>`<div class="reviewBox"><b>${s.ai?'Strength':'Self-check'}</b><p>${esc(t.strength)}</p><b>${s.ai?'Gap to address':'Practice prompt'}</b><p>${esc(t.gap)}</p></div>`
-  $('round').innerHTML=`<div class="jobMeta"><span class="badge">${esc(s.role)} · ${s.ai?'OpenAI':'Local'}</span>${button('reset','End & reset')}</div>
+  $('round').innerHTML=`<div class="jobMeta"><span class="badge">${esc(s.role)} · ${s.ai?engine:'Fixed practice'}</span>${button('reset','End & reset')}</div>
   <div class="track"><div style="width:${n/s.rounds*100}%"></div></div>`+(done?
   `<h2>Session review</h2><p>${esc(s.drill)}</p>${button('report','↓ Download practice report','primary')}${s.history.map((t,i)=>`<details><summary>Round ${i+1} · ${t.seconds}s · ${esc(t.question)}</summary><p>${esc(t.answer)}</p>${feedback(t)}</details>`).join('')}`:
   `${last?feedback(last):''}<div class="jobMeta"><span class="label">ROUND ${n+1} OF ${s.rounds}</span><span id="clock">0s</span></div><h2>${esc(s.question)}</h2>
@@ -221,7 +223,7 @@ export function initInterview(root,api,ai){
   s.question=reply.question;s.drill=reply.drill;session=s;renderRound()
  }
  function report(){
-  const text=[session.role,session.ai?'OpenAI feedback':'Self-review',...session.history.map(t=>[t.question,t.seconds+' seconds',t.answer,t.strength,t.gap].join('\n')),session.drill].join('\n\n')
+  const text=[session.role,session.ai?engine+' feedback':'Self-review',...session.history.map(t=>[t.question,t.seconds+' seconds',t.answer,t.strength,t.gap].join('\n')),session.drill].join('\n\n')
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download='nexus-interview.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
  }
  async function action(a){
@@ -263,7 +265,7 @@ export function initInterview(root,api,ai){
    switchView('practice');root.scrollIntoView({block:'start'})
   }
   if(a==='fit'){
-   if(!ai)return note('Set OPENAI_API_KEY on the server and reload to enable fit analysis.')
+   if(!ai)return note(setupText)
    if(!profile.trim()||!description)return note('Enter your experience and wait for the description.')
    const output=$('fitResult'),snapshot=profile
    output.textContent='Comparing the requirements…'

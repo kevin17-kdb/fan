@@ -37,9 +37,34 @@ On Linux or macOS use `HOST=0.0.0.0 python3 server.py`. On the host open the loo
 
 The invitation is a shared bearer capability with full studio control. Any trusted participant can stop renders, supply pixels and use enabled AI features. Transport is plain HTTP. Do not expose it publicly. Restarting rotates the invitation and clears history. The server trusts pixel contents and validates byte length and lease ownership. Use only consenting participants and their own machines.
 
-## Optional AI
+## Free local AI
 
-Set OPENAI_API_KEY in the server environment before launching. OPENAI_MODEL defaults to gpt-4.1-mini. Ask AI shows local timing summaries without credentials. Those summaries are deterministic. With a key, the explicit Send to OpenAI action sends the question, job metadata, worker identifiers, interruption counts and tile timings to the Responses API. It excludes pixels and sphere geometry. Requests may incur charges. Never commit credentials.
+Install [Ollama](https://ollama.com/download) on the host. On Windows with Python installed, double-click **Start-Nexus.cmd** and approve the first model download when prompted. The launcher starts the local provider if necessary and opens Careers. Without a model, job search and fixed interviews still work.
+
+For a manual start, run these commands in the repository with Ollama running.
+
+```sh
+ollama pull qwen2.5:3b
+python server.py
+```
+
+Open **AI settings** to check detection. Reload Nexus after installing the model. The first inference can take longer. Change OLLAMA_MODEL to select another installed local chat model that supports JSON output. Nexus calls Ollama at 127.0.0.1:11434 on the host. No paid service is used in the default mode. Internet access is needed for the initial model download and employer feeds. Local inference uses the host's memory, CPU or GPU.
+
+### Local API key for scripts
+
+A new random Nexus key is generated on each server start. On the host, select **AI settings → Copy Nexus API key**. It expires on restart. Keep the key private and out of Git. The web UI authenticates automatically. The key authorizes local scripts to use /api/fit, /api/interview, /api/job-search and /api/ask on loopback. It cannot access external AI providers directly or control render jobs.
+
+Example in PowerShell after copying the key
+
+```powershell
+$headers = @{Authorization = "Bearer $((Get-Clipboard).Trim())"}
+$body = @{profile="Python and C++ projects"; posting="Backend internship requiring Python"} | ConvertTo-Json
+Invoke-RestMethod -Uri http://127.0.0.1:8080/api/fit -Method Post -Headers $headers -ContentType application/json -Body $body
+```
+
+### Hosted option
+
+To opt in explicitly, set NEXUS_AI to openai and configure OPENAI_API_KEY on the server before launching with python server.py. OPENAI_MODEL defaults to gpt-4.1-mini. Hosted requests may incur fees. The Windows launcher selects local mode. If the selected provider fails, Nexus does not switch providers. Render analysis sends run metadata and timings to the selected provider, excluding pixels and sphere geometry.
 
 ## Architecture
 
@@ -74,9 +99,9 @@ Open [Careers](http://127.0.0.1:8080/interview) after starting the server. Openi
 - **Job radar** uses the [Greenhouse public job board API](https://docs.greenhouse.io/job-board.html) for IMC, Jane Street, DRW, Jump Trading, Tower Research, Stripe, GitLab, Cloudflare, MongoDB, Databricks, Rubrik and Discord. It covers these boards only. It displays failed sources and caches successful checks for up to ten minutes. The server requires internet access.
 - **Search** accepts comma-separated alternatives in the title and location fields. Clear the India filter for worldwide results. Interns & graduates checks title keywords only. Eligibility and availability should be confirmed on the employer's site. Related openings use title overlap and location. Opening an application link does not submit anything.
 - **Alerts** records existing matches as the baseline for each available board. Save up to ten searches. New postings enter a 100-item inbox. Select Enable desktop alerts under Alerts to request browser permission. Checks run roughly every ten minutes while a Nexus tab is open. Sleeping devices, closed tabs and browser throttling can delay or prevent notifications. Desktop notifications require a supported browser and secure context such as localhost. No email, scheduled server checks or closed-browser push service.
-- **AI fit analysis** compares the profile you enter with the selected job. It suggests missing evidence, an interview question, a practice exercise and a resume bullet. Check all suggestions before using them. The explicit analysis button sends your profile and an excerpt of the posting to OpenAI through the host.
-- **Interview Studio** supports HFT, backend and software engineering tracks. Practice this job copies the role into an editable brief. Choose three or five rounds. AI mode sends the brief and conversation to OpenAI on each turn. The local alternative uses fixed questions and self-review prompts without a provider. Download the report before closing the tab.
-- Saved searches, inbox items and bookmarks use local browser storage. The application keeps the profile and transcript in tab memory. Avoid sensitive data, especially on shared hosts. AI features require the server environment variable OPENAI_API_KEY, use the same model setting as the performance assistant and may incur fees.
+- **AI fit analysis** compares the profile you enter with the selected job. It suggests missing evidence, an interview question, a practice exercise and a resume bullet. Check all suggestions before using them. The explicit analysis button sends your profile and an excerpt of the posting to the selected AI provider through the host.
+- **Interview Studio** supports HFT, backend and software engineering tracks. Practice this job copies the role into an editable brief. Choose three or five rounds. AI mode sends the brief and conversation to the selected provider on each turn. The local alternative uses fixed questions and self-review prompts without a provider. Download the report before closing the tab.
+- Saved searches, inbox items and bookmarks use local browser storage. The application keeps the profile and transcript in tab memory. Avoid sensitive data, especially on shared hosts. AI features use the same provider as performance analysis.
 
 Run `python tests/careers_browser.py` with the local server running and Playwright installed. This test uses simulated listings, provider responses and desktop notifications. The standard unittest suite also covers employer source validation and the interview response parser.
 
@@ -86,4 +111,4 @@ In **Careers → Job radar**, choose a location and optionally a company and car
 
 - Click a job card, its title or **Apply ↗** to open the exact HTTPS application URL provided by the employer board in a new tab. **Prepare** stays in Nexus. Nothing is submitted on your behalf. A posting can close between feed refreshes.
 - Search uses an in-memory SQLite FTS5 index with BM25 ranking over titles, employers, locations and full descriptions. A simpler keyword ranking is used if FTS5 is unavailable. Up to twelve results include contiguous excerpts. No API key is needed for this step.
-- **Compare with OpenAI** sends the question and up to five retrieved excerpts and their role metadata to the configured provider. It requires OPENAI_API_KEY and may incur API fees. The server accepts only citations whose listing IDs and quoted text match those excerpts. All links are assembled from the employer feed. Interpretations still require human review. Unavailable AI or rejected citations leave the original listings accessible.
+- **Compare with Ollama** (or OpenAI in hosted mode) sends the question and up to five retrieved excerpts and their role metadata to the configured provider. Hosted mode may incur API fees. The server accepts only citations whose listing IDs and quoted text match those excerpts. All links are assembled from the employer feed. Interpretations still require human review. Unavailable AI or rejected citations leave the original listings accessible.

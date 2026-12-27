@@ -26,6 +26,58 @@ def require(value,message):
         raise ValueError(message)
 
 
+# Keys for local integrations expire on restart and are never returned to peers.
+AI_KEY='nx_'+secrets.token_urlsafe(32)
+AI_PATHS={'ask','interview','fit','job-search'}
+MODE=os.getenv('NEXUS_AI','ollama').lower()
+MODEL=os.getenv('OLLAMA_MODEL','qwen2.5:3b')
+OLLAMA='http://127.0.0.1:11434/api/'
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args):
+        return None
+
+
+def local_request(path,data=None):
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    body=json.dumps(data).encode() if data is not None else None
+    request=urllib.request.Request(OLLAMA+path,body,{'Content-Type':'application/json'})
+    with opener.open(request,timeout=180 if body else 2) as response:
+        return json.load(response)
+
+
+def capabilities():
+    if MODE=='openai':
+        return dict(ai=bool(os.getenv('OPENAI_API_KEY')),engine='OpenAI',model=os.getenv('OPENAI_MODEL','gpt-4.1-mini'))
+    available=False
+    if MODE=='ollama' and 'cloud' not in MODEL.lower():
+        try:
+            available=any(row.get('name') in (MODEL,MODEL+':latest') and not row.get('remote_host')
+                          for row in local_request('tags')['models'])
+        except (OSError,KeyError,TypeError,ValueError,AttributeError):
+            pass
+    return dict(ai=available,engine='Ollama',model=MODEL)
+
+
+def run_local(payload):
+    if not capabilities()['ai']:
+        raise ValueError('Start Ollama and download the configured local model, then reload Nexus.')
+    data=dict(model=MODEL,stream=False,messages=[
+        dict(role='system',content=payload['instructions']),
+        dict(role='user',content=payload['input'])],
+        options=dict(num_ctx=8192,num_predict=payload['max_output_tokens'],temperature=0.2))
+    if payload.get('text',{}).get('format',{}).get('type')=='json_object':
+        data['format']='json'
+    try:
+        text=local_request('chat',data)['message']['content']
+        if isinstance(text,str) and text.strip():
+            return dict(text=text.strip())
+    except (OSError,ValueError,KeyError,TypeError):
+        pass
+    raise ValueError('Ollama could not finish this request. Check the model and available memory.')
+
+
 class Studio:
     def __init__(self):
         self.nodes = {}
@@ -155,14 +207,11 @@ class Studio:
                 require(self.current and d['id']==self.current['id'],'Job has changed.')
                 self.finish('stopped')
                 return {}
-            if path=='capabilities':
-                return dict(ai=bool(os.getenv('OPENAI_API_KEY')))
             if path=='state':
                 j=self.current
                 return dict(nodes={k:v.copy() for k,v in self.nodes.items()},
                   active={k:v['tile'] for k,v in j['leases'].items()} if j else {},
-                  runs=[self.summary(r) for r in reversed(list(self.runs.values()))],
-                  ai=bool(os.getenv('OPENAI_API_KEY')))
+                  runs=[self.summary(r) for r in reversed(list(self.runs.values()))])
             if path=='read':
                 j=self.runs[d['id']]
                 return dict(events=j['events'][int(d.get('ev',0)):],frames=j['frames'][int(d.get('fr',0)):][:32])
@@ -196,8 +245,8 @@ def job_search(data):
     response=dict(jobs=rows,insights=[],notice='')
     if not rows or not data.get('generate'):
         return response
-    if not os.getenv('OPENAI_API_KEY'):
-        response['notice']='No API key configured. Showing retrieved excerpts only.'
+    if not capabilities()['ai']:
+        response['notice']='AI unavailable. Showing retrieved excerpts only.'
         return response
     evidence=[{k:row[k] for k in ('key','title','location','company','excerpt')} for row in rows[:5]]
     payload=dict(model=os.getenv('OPENAI_MODEL','gpt-4.1-mini'),store=False,max_output_tokens=850,
@@ -264,6 +313,8 @@ def interview(data):
 
 
 def provider(payload):
+    if MODE!='openai':
+        return run_local(payload)
     key=os.getenv('OPENAI_API_KEY')
     require(key,'Configure OPENAI_API_KEY on the server.')
     request=urllib.request.Request('https://api.openai.com/v1/responses',json.dumps(payload).encode(),
@@ -297,7 +348,7 @@ class Handler(BaseHTTPRequestHandler):
         if page in ('/','/interview'):
             page='/index.html'
         if page=='/session' and self.client_address[0]=='127.0.0.1' and self.headers.get('Host','').split(':')[0] in ['localhost','127.0.0.1']:
-            return self.reply(json.dumps(dict(token=TOKEN,ai=bool(os.getenv('OPENAI_API_KEY')))).encode())
+            return self.reply(json.dumps(dict(token=TOKEN)).encode())
         files={'interview.css':'text/css','index.html':'text/html','style.css':'text/css','logo.svg':'image/svg+xml',
                'cover.jpg':'image/jpeg',**{n+'.js':'text/javascript' for n in ['app','floor','render','worker','compute','interview']}}
         if page[1:] not in files:
@@ -308,8 +359,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             origin=self.headers.get('Origin')
             require(not origin or urlsplit(origin).netloc==self.headers.get('Host'),'Invalid origin.')
-            require(secrets.compare_digest(self.headers.get('X-Studio',''),TOKEN),'Open the invite link from your host.')
             path=self.path.removeprefix('/api/')
+            host=self.client_address[0]=='127.0.0.1' and self.headers.get('Host','').split(':')[0] in ('localhost','127.0.0.1')
+            studio_auth=secrets.compare_digest(self.headers.get('X-Studio',''),TOKEN)
+            local_auth=host and path in AI_PATHS and secrets.compare_digest(self.headers.get('Authorization',''),'Bearer '+AI_KEY)
+            require(studio_auth or local_auth,'Open the invite link from your host.')
+            if path=='local-key':
+                require(host and studio_auth,'Local host only.')
+                return self.reply(json.dumps(dict(key=AI_KEY)).encode())
+            if path=='capabilities':
+                return self.reply(json.dumps(capabilities()).encode())
             size=int(self.headers.get('Content-Length',0))
             require(0<size<65000,'Invalid payload.')
             data=json.loads(self.rfile.read(size))
@@ -341,4 +400,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     print(f'Nexus · http://127.0.0.1:{PORT}  |  studio invite fragment #join={TOKEN}',flush=True)
-    ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
+    http=ThreadingHTTPServer((HOST,PORT),Handler)
+    if os.getenv('NEXUS_OPEN')=='1':
+        import webbrowser
+        webbrowser.open(f'http://127.0.0.1:{PORT}/interview')
+    http.serve_forever()
